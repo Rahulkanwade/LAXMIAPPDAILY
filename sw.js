@@ -1,10 +1,19 @@
 // Offline cache. Bump VERSION whenever you change any file below.
-const VERSION = 'v3';
+const VERSION = 'v5';
 const CACHE = 'ledger-' + VERSION;
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const REQUIRED = ['./', './index.html'];
+const OPTIONAL = ['./manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const NET_TIMEOUT = 4000;   // if the network is slower than this, use the saved copy
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(async c => {
+        await c.addAll(REQUIRED);                                        // must succeed
+        await Promise.all(OPTIONAL.map(f => c.add(f).catch(() => {})));  // a missing icon must not break offline
+      })
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
@@ -18,11 +27,15 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
+  // Network first (so updates arrive). Offline, or too slow (WiFi with no internet), use the saved copy.
+  const net = fetch(r).then(res => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(r, copy)); }
+    return res;
+  });
+  const timeout = new Promise((_, rej) => setTimeout(rej, NET_TIMEOUT));
   e.respondWith(
-    // Network first (so updates arrive), fall back to cache when offline.
-    fetch(r).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(r, copy)); }
-      return res;
-    }).catch(() => caches.match(r, { ignoreSearch: true }).then(m => m || caches.match('./index.html')))
+    Promise.race([net, timeout]).catch(() =>
+      caches.match(r, { ignoreSearch: true }).then(m => m || net.catch(() => caches.match('./index.html')))
+    )
   );
 });
