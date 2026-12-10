@@ -158,10 +158,10 @@ const PARTIES={
   BANK:['बँक प्रतिनिधी']
 };
 const TYPES={
-  PURCHASE:{name:'बाहेरून खरेदी',cls:'buy'},
-  HOME:{name:'घरखर्च',cls:'hom'},
-  BANK:{name:'बँक कलेक्शन',cls:'bnk'},
-  SALARY:{name:'पगार',cls:'sal'}
+ PURCHASE: { name: 'माल खरेदी', cls: 'buy' },
+HOME:     { name: 'घरगुती खर्च', cls: 'hom' },
+BANK:     { name: 'बँक जमा', cls: 'bnk' },
+SALARY:   { name: 'कर्मचारी पगार', cls: 'sal' }
 };
 const IDLE_MS=30000;
 
@@ -253,7 +253,7 @@ async function render(){
   const s=S;let h='';
   if(s.screen==='home'){
     const t=Object.keys(TYPES).map(k=>`<button class="big ${TYPES[k].cls}" onclick="start('${k}')">${TYPES[k].name}</button>`).join('');
-    h=`<h1 onclick="secret()">काय लिहायचे आहे?</h1><div class="grid home">${t}</div>
+   h = `<h1 onclick="secret()">खर्चाचा प्रकार निवडा</h1><div class="grid home">${t}</div>
     <div class="foot"><button onclick="listView()">हिशोब</button><span id="sync" class="syncs"></span></div>`;
   }
   else if(s.screen==='pick'){
