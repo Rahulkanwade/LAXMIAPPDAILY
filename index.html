@@ -158,10 +158,10 @@ const PARTIES={
   BANK:['बँक प्रतिनिधी']
 };
 const TYPES={
- PURCHASE: { name: 'माल खरेदी', cls: 'buy' },
-HOME:     { name: 'घरगुती खर्च', cls: 'hom' },
-BANK:     { name: 'बँक जमा', cls: 'bnk' },
-SALARY:   { name: 'कर्मचारी पगार', cls: 'sal' }
+  PURCHASE:{name:'बाहेरून खरेदी',cls:'buy'},
+  HOME:{name:'घरखर्च',cls:'hom'},
+  BANK:{name:'बँक कलेक्शन',cls:'bnk'},
+  SALARY:{name:'पगार',cls:'sal'}
 };
 const IDLE_MS=30000;
 
@@ -253,7 +253,7 @@ async function render(){
   const s=S;let h='';
   if(s.screen==='home'){
     const t=Object.keys(TYPES).map(k=>`<button class="big ${TYPES[k].cls}" onclick="start('${k}')">${TYPES[k].name}</button>`).join('');
-   h = `<h1 onclick="secret()">खर्चाचा प्रकार निवडा</h1><div class="grid home">${t}</div>
+    h=`<h1 onclick="secret()">काय लिहायचे आहे?</h1><div class="grid home">${t}</div>
     <div class="foot"><button onclick="listView()">हिशोब</button><span id="sync" class="syncs"></span></div>`;
   }
   else if(s.screen==='pick'){
@@ -329,6 +329,26 @@ function describeDraft(){
   if(s.screen==='confirm'&&s.mode==='bill')return base+(s.paidNow?' (दिले)':' (नंतर देणार)');
   return base;
 }
+// ---- Phone back button: go to the previous screen, never leave the app ----
+function goBack(){
+  if(!isPaired()||S.busy)return;
+  const s=S;
+  switch(s.screen){
+    case 'pick':case 'list':case 'restore':case 'saved':return home();
+    case 'amount':return s.type==='SALARY'?home():start(s.type);
+    case 'paidq':return go({screen:'amount',type:s.type,party:s.party,mode:s.mode,amt:String(s.amount)});
+    case 'confirm':
+      if(s.mode==='bill')return go({screen:'paidq',type:s.type,party:s.party,mode:s.mode,amount:s.amount,amt:String(s.amount)});
+      return go({screen:'amount',type:s.type,party:s.party,mode:s.mode,amt:String(s.amount)});
+    case 'undo':return listView();
+    default:return;   // home: stay
+  }
+}
+let trapped=false;
+// one extra history entry (added after the first tap) so Back is handled by the app instead of closing it
+addEventListener('pointerdown',()=>{if(!trapped){trapped=true;history.pushState({app:1},'')}},true);
+addEventListener('popstate',()=>{history.pushState({app:1},'');goBack();bump()});
+
 const listView=()=>go({screen:'list',range:'day'});
 const setRange=r=>go({screen:'list',range:r});
 
@@ -338,7 +358,7 @@ const deviceId=(()=>{let d=store.get('deviceId');if(!d){d=uid();store.set('devic
 const isPaired=()=>!SYNC_URL||store.get('paired')==='1';
 let pairMsg='';
 function lockedHtml(){return `<div class="center lock"><h1>हे डिव्हाइस जोडलेले नाही</h1>
-  <p class="sub">हे अॅप वापरण्यासाठी मालकाचा कोड टाका.</p>
+  <p class="sub">हे ॲप वापरण्यासाठी मालकाचा कोड टाका.</p>
   <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="कोड">
   <button class="big ok" onclick="pairRun()">जोडा</button><p class="sub">${pairMsg}</p></div>`}
 async function pairRun(){
