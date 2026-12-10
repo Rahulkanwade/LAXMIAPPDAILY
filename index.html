@@ -112,6 +112,7 @@ button:disabled{opacity:.4;box-shadow:none;transform:none}
 .sum2 .tot+.r{border-top:0}
 .sum2 .tot b{color:#2a2d7a;font-size:1.25rem}
 
+.lock input{user-select:text;-webkit-user-select:text;font:inherit;font-size:1.6rem;text-align:center;padding:.6rem;border-radius:18px;border:2px solid var(--line);width:100%;max-width:16rem;background:var(--card);color:var(--ink)}
 .syncs{font-size:.9rem;color:var(--muted);font-weight:600;background:var(--chip);padding:6px 12px;border-radius:999px}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .foot button{--c1:#fff;--c2:#fff;background:var(--card);color:var(--ink);box-shadow:var(--shadow);min-height:2.7rem;font-size:1.05rem;border-radius:999px;padding:8px 24px}
@@ -248,10 +249,11 @@ async function undoDo(){
 
 // ---- Screens ----
 async function render(){
+  if(!isPaired()){app.innerHTML=lockedHtml();return}
   const s=S;let h='';
   if(s.screen==='home'){
     const t=Object.keys(TYPES).map(k=>`<button class="big ${TYPES[k].cls}" onclick="start('${k}')">${TYPES[k].name}</button>`).join('');
-    h=`<h1>काय लिहायचे आहे?</h1><div class="grid home">${t}</div>
+    h=`<h1 onclick="secret()">काय लिहायचे आहे?</h1><div class="grid home">${t}</div>
     <div class="foot"><button onclick="listView()">हिशोब</button><span id="sync" class="syncs"></span></div>`;
   }
   else if(s.screen==='pick'){
@@ -305,6 +307,11 @@ async function render(){
       (l.length?l.map(e=>`<div class="item ${e.voided?'v':''}"><span>${describe(e)}<small>${r==='day'?'':ds(e.created_at)+', '}${timeStr(e.created_at)}</small></span><b>${rs(e.billed||e.paid)}</b></div>`).join(''):'<div class="item">या कालावधीत अजून काही लिहिले नाही.</div>')+
       `</div></div>`;
   }
+  else if(s.screen==='restore'){
+    h=`${back('home()')}<h1>Sheet मधून नोंदी परत आणा</h1>
+    <div class="sum">${s.busy?'थांबा…':(s.msg||'हे फक्त नवीन किंवा रिकाम्या डिव्हाइसवर करा. Sheet मधल्या सर्व नोंदी या डिव्हाइसवर भरल्या जातील. आधीच असलेल्या नोंदी बदलत नाहीत.')}</div>
+    ${s.busy?'':`<button class="big ok" onclick="restoreRun()">परत आणा</button>`}`;
+  }
   else if(s.screen==='undo'){
     h=`<h1>ही नोंद रद्द करायची का?</h1><div class="sum">${describe(s.e)}<b>${rs(s.e.billed||s.e.paid)}</b></div>
     <div class="row" style="flex:1"><button class="big sup" onclick="listView()">ठेवा</button>
@@ -325,20 +332,43 @@ function describeDraft(){
 const listView=()=>go({screen:'list',range:'day'});
 const setRange=r=>go({screen:'list',range:r});
 
+// ---- Device lock: only the device linked with the owner's code can use the app ----
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const deviceId=(()=>{let d=store.get('deviceId');if(!d){d=uid();store.set('deviceId',d)}return d})();
+const isPaired=()=>!SYNC_URL||store.get('paired')==='1';
+let pairMsg='';
+function lockedHtml(){return `<div class="center lock"><h1>हे डिव्हाइस जोडलेले नाही</h1>
+  <p class="sub">हे अॅप वापरण्यासाठी मालकाचा कोड टाका.</p>
+  <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="कोड">
+  <button class="big ok" onclick="pairRun()">जोडा</button><p class="sub">${pairMsg}</p></div>`}
+async function pairRun(){
+  const pin=(document.getElementById('pin').value||'').trim();if(!pin)return;
+  pairMsg='थांबा…';render();
+  try{
+    const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain'},
+      body:JSON.stringify({key:SYNC_KEY,action:'pair',pin,deviceId})});
+    const j=await r.json();
+    if(j.ok){store.set('paired','1');pairMsg='';home();syncNow();return}
+    pairMsg=j.error==='locked'?'खूप चुकीचे प्रयत्न. 15 मिनिटांनी पुन्हा करा.':'कोड चुकला.';
+  }catch(e){pairMsg='इंटरनेट तपासा.'}
+  render();
+}
+
 // ---- Cloud sync (Google Apps Script) ----
 const SYNC_URL='https://script.google.com/macros/s/AKfycbw3e6ZDoQRoHKfsoTzGGfTPMr9S7MtutEcypMd_ScG9ZgycQIH3LVQ5p-zugXBToPDy5Q/exec';
 const SYNC_KEY='laxmi1957';  // must match SECRET in Code.gs
 let syncing=false;
 async function syncNow(){
-  if(!SYNC_URL||syncing||!navigator.onLine){paintSync();return}
+  if(!SYNC_URL||syncing||!navigator.onLine||!isPaired()){paintSync();return}
   syncing=true;
   try{
     const pending=(await allEntries()).filter(e=>!e.synced).slice(0,100);
     if(pending.length){
       const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain'},
-        body:JSON.stringify({key:SYNC_KEY,entries:pending})});
+        body:JSON.stringify({key:SYNC_KEY,deviceId,entries:pending})});
       const j=await r.json();
-      if(j.ok){
+      if(j.code==='unpaired'){store.set('paired','0');render()}
+      else if(j.ok){
         const byId={};(await allEntries()).forEach(e=>byId[e.id]=e);
         for(const e of pending){const c=byId[e.id];
           if(c&&c.voided===e.voided)await putEntry(Object.assign({},c,{synced:true}))}
@@ -352,6 +382,25 @@ async function paintSync(){
   if(!SYNC_URL){el.textContent='';return}
   const n=(await allEntries()).filter(e=>!e.synced).length;
   el.textContent=n?'⟳ '+n+' पाठवायचे बाकी':'✓ सर्व पाठवले';
+}
+// ---- Restore from Sheet (hidden: tap the home title 7 times) ----
+let taps=0,tapT;
+function secret(){taps++;clearTimeout(tapT);tapT=setTimeout(()=>{taps=0},3000);
+  if(taps>=7){taps=0;go({screen:'restore'})}}
+async function restoreRun(){
+  go({screen:'restore',busy:true});
+  try{
+    const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain'},
+      body:JSON.stringify({key:SYNC_KEY,deviceId,action:'list'})});
+    const j=await r.json();
+    if(j.code==='unpaired'){store.set('paired','0');return render()}
+    if(!j.ok)throw new Error(j.error||'error');
+    const have=new Set((await allEntries()).map(e=>e.id));
+    let n=0;
+    for(const e of j.entries){if(!e.id||have.has(e.id))continue;
+      await putEntry(Object.assign({},e,{synced:true}));n++}
+    go({screen:'restore',msg:n?n+' नोंदी परत आणल्या.':'नवीन नोंदी नाहीत, सर्व आधीच या डिव्हाइसवर आहेत.'});
+  }catch(err){go({screen:'restore',msg:'जमले नाही. इंटरनेट आणि Sheet ची सेटिंग तपासा.'})}
 }
 // ---- Offline app + keep stored data safe ----
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
