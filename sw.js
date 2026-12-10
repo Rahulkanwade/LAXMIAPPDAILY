@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever you change any file below.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = 'ledger-' + VERSION;
 const REQUIRED = ['./', './index.html'];
 const OPTIONAL = ['./manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
